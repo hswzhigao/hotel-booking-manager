@@ -10,6 +10,29 @@
 - **预订人**：出借信用卡/平台权益的人（卡片类型、酒店权益次数、高尔夫权益点、到场意愿、更新月）
 - **预定单**：双向关联「住的客户 × 用谁权益的预订人」
 
+## 技术架构
+
+```mermaid
+flowchart TB
+  U[浏览器 / 手机] -->|HTTPS| N
+  subgraph S[腾讯云轻量服务器 · Ubuntu 24.04]
+    N[nginx<br/>静态托管 /hotel/ + /api 反向代理 + certbot HTTPS]
+    F[前端静态文件<br/>Vue 3 SPA（Vite 构建，base=/hotel/）<br/>/var/www/hotel/]
+    A[后端 API<br/>Node.js 22 + Express<br/>systemd 服务 hotel-api · 端口 3000]
+    D[(MySQL 8<br/>hhao1121 库 · 14 张表)]
+    B[cron 每周备份<br/>mysqldump · 保留 30 天]
+  end
+  N -->|静态文件| F
+  N -->|/api 反向代理| A
+  A -->|mysql2 连接池| D
+  B -->|备份| D
+```
+
+- **前端**：Vue 3 SPA（Element Plus + echarts），nginx 静态托管于 `/hotel/` 子路径，`/api` 反向代理到后端
+- **后端**：Express REST API（JWT 认证），systemd 托管（`hotel-api`），与前端同机部署
+- **数据库**：MySQL 8，schema 全量建表 + `migrate-v2~v11` 幂等迁移链管理演进
+- **运维**：腾讯云轻量服务器；域名 + HTTPS（certbot 自动续期）；数据库每周定时备份
+
 ## 业务流程
 
 ### 整体业务流
