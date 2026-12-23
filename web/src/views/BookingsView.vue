@@ -306,12 +306,16 @@
         <el-form-item label="客户" prop="customer_id">
           <el-select
             v-model="form.customer_id"
-            placeholder="选择客户"
+            placeholder="选择客户（可输入姓名、拼音或首字母）"
             filterable
+            remote
+            reserve-keyword
+            :remote-method="searchFormCustomers"
+            :loading="customerSearchLoading"
             style="width: 100%"
           >
             <el-option
-              v-for="c in customerOptions"
+              v-for="c in formCustomerOptions"
               :key="c.id"
               :label="c.name"
               :value="c.id"
@@ -337,13 +341,17 @@
         <el-form-item label="预订人">
           <el-select
             v-model="form.benefit_holder_id"
-            placeholder="选择预订人（可空）"
+            placeholder="选择预订人（可输入姓名、拼音或首字母）"
             filterable
+            remote
+            reserve-keyword
             clearable
+            :remote-method="searchFormHolders"
+            :loading="holderSearchLoading"
             style="width: 100%"
           >
             <el-option
-              v-for="h in sortedHolderOptions"
+              v-for="h in sortedFormHolderOptions"
               :key="h.id"
               :value="h.id"
               :label="holderLabel(h)"
@@ -637,9 +645,19 @@ import {
 
 // ===== 下拉选项 =====
 const customerOptions = ref([])
+const formCustomerOptions = ref([])
 const hotelOptions = ref([])
 const roomTypeOptions = ref([])
 const holderOptions = ref([])
+const formHolderOptions = ref([])
+const customerSearchLoading = ref(false)
+const holderSearchLoading = ref(false)
+
+function mergeOptions(target, rows) {
+  const map = new Map(target.value.map((row) => [row.id, row]))
+  for (const row of rows || []) map.set(row.id, row)
+  target.value = [...map.values()]
+}
 
 async function loadOptions() {
   try {
@@ -649,21 +667,81 @@ async function loadOptions() {
       benefitHoldersApi.list({ page: 1, page_size: 200 }),
     ])
     customerOptions.value = cs.items || []
+    formCustomerOptions.value = cs.items || []
     hotelOptions.value = hs.items || []
     // provides_hotel/provides_golf 兜底为 1（老数据/异常响应时按「都出」处理）
-    holderOptions.value = (bh.items || []).map((h) => ({
+    const holders = (bh.items || []).map((h) => ({
       ...h,
       provides_hotel: h.provides_hotel ?? 1,
       provides_golf: h.provides_golf ?? 1,
     }))
+    holderOptions.value = holders
+    formHolderOptions.value = holders
   } catch (e) {
     // 错误提示已由拦截器统一处理
   }
 }
 
+async function searchFormCustomers(keyword) {
+  const text = String(keyword || '').trim()
+  const selectedBeforeSearch = formCustomerOptions.value.find((row) => row.id === form.customer_id)
+  customerSearchLoading.value = true
+  try {
+    const data = await customersApi.list({ search: text || undefined, page: 1, page_size: 50 })
+    formCustomerOptions.value = data.items || []
+    if (selectedBeforeSearch) mergeOptions(formCustomerOptions, [selectedBeforeSearch])
+    else if (form.customer_id) {
+      const selected = customerOptions.value.find((row) => row.id === form.customer_id)
+      if (selected) mergeOptions(formCustomerOptions, [selected])
+    }
+  } catch (e) {
+    // 错误提示已由拦截器统一处理
+  } finally {
+    customerSearchLoading.value = false
+  }
+}
+
+async function searchFormHolders(keyword) {
+  const text = String(keyword || '').trim()
+  holderSearchLoading.value = true
+  try {
+    const data = await benefitHoldersApi.list({ search: text || undefined, page: 1, page_size: 50 })
+    const holders = (data.items || []).map((h) => ({
+      ...h,
+      provides_hotel: h.provides_hotel ?? 1,
+      provides_golf: h.provides_golf ?? 1,
+    }))
+    formHolderOptions.value = holders
+    if (form.benefit_holder_id) {
+      let selected = holderOptions.value.find((row) => row.id === form.benefit_holder_id)
+      if (!selected) selected = await benefitHoldersApi.detail(form.benefit_holder_id)
+      if (selected) mergeOptions(formHolderOptions, [selected])
+    }
+  } catch (e) {
+    // 错误提示已由拦截器统一处理
+  } finally {
+    holderSearchLoading.value = false
+  }
+}
+
+async function ensureSelectedOrderOptions() {
+  const tasks = []
+  if (form.customer_id && !formCustomerOptions.value.some((row) => row.id === form.customer_id)) {
+    tasks.push(customersApi.detail(form.customer_id).then((data) => mergeOptions(formCustomerOptions, [data.customer])))
+  }
+  if (form.benefit_holder_id && !formHolderOptions.value.some((row) => row.id === form.benefit_holder_id)) {
+    tasks.push(benefitHoldersApi.detail(form.benefit_holder_id).then((h) => mergeOptions(formHolderOptions, [{
+      ...h,
+      provides_hotel: h.provides_hotel ?? 1,
+      provides_golf: h.provides_golf ?? 1,
+    }])))
+  }
+  await Promise.all(tasks)
+}
+
 // 预订人选项：姓名（权益摘要）；willing_present=1 标注并排前
-const sortedHolderOptions = computed(() =>
-  [...holderOptions.value].sort((a, b) => (b.willing_present ? 1 : 0) - (a.willing_present ? 1 : 0)),
+const sortedFormHolderOptions = computed(() =>
+  [...formHolderOptions.value].sort((a, b) => (b.willing_present ? 1 : 0) - (a.willing_present ? 1 : 0)),
 )
 
 function holderLabel(h) {
@@ -919,7 +997,7 @@ const itemPriceRules = [
 
 // 所选预订人（酒店权益剩余次数随切换刷新）
 const formHolder = computed(() =>
-  holderOptions.value.find((h) => h.id === form.benefit_holder_id) || null,
+  formHolderOptions.value.find((h) => h.id === form.benefit_holder_id) || null,
 )
 
 // 结算时机提示（V3.2 §2）：按所选预订人 source_channel 联动，灰字不强制
@@ -980,6 +1058,8 @@ function openCreate() {
   feeRateTouched.value = false
   formMode.value = 'create'
   roomTypeOptions.value = []
+  formCustomerOptions.value = customerOptions.value
+  formHolderOptions.value = holderOptions.value
   formVisible.value = true
 }
 
@@ -1030,6 +1110,7 @@ async function openEdit(row) {
     feeRateTouched.value = false
     formMode.value = 'edit'
     await loadRoomTypes(d.hotel_id)
+    await ensureSelectedOrderOptions()
     formVisible.value = true
   } catch (e) {
     // 错误提示已由拦截器统一处理
@@ -1054,6 +1135,7 @@ async function openCopy(row) {
     feeRateTouched.value = false
     formMode.value = 'copy'
     await loadRoomTypes(d.hotel_id)
+    await ensureSelectedOrderOptions()
     formVisible.value = true
   } catch (e) {
     // 错误提示已由拦截器统一处理

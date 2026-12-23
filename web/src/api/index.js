@@ -82,6 +82,7 @@ export const benefitHoldersApi = {
   //    golf_benefit_total,                                                  // V3.1 = SUM(count_left)
   //    hotel_refresh_month,notes,booking_count,golf_order_count,created_at}]}
   list: (params) => http.get('/benefit-holders', { params }),
+  detail: (id) => http.get(`/benefit-holders/${id}`),
   // {name!,xianyu_id,wechat_id,phone,benefit_types,card_type,source_channel?(xianyu/wechat/other，默认 other),
   //  provides_hotel?,provides_golf?(默认 1)，willing_present,willing_assist,active,
   //  hotel_benefit_count,hotel_refresh_month(1-12或空),availability(any|weekend_only|weekday_only),

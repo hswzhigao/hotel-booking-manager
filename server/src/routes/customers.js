@@ -1,6 +1,7 @@
 const router = require('express').Router();
 const pool = require('../db');
 const auth = require('../middleware/auth');
+const { normalizeOptional, normalizePhone, assertUniqueFields } = require('../utils/uniqueFields');
 
 const { pinyin } = require('pinyin-pro');
 function buildSearchKey(name) {
@@ -124,14 +125,27 @@ router.get('/:id', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+const CUSTOMER_UNIQUE_FIELDS = [
+  { key: 'name', column: 'name', label: '客户姓名' },
+  { key: 'wechat_id', column: 'wechat_id', label: '客户微信号' },
+  { key: 'phone', column: 'phone', label: '客户手机号' },
+];
+
 router.post('/', async (req, res, next) => {
   try {
-    const { name, xianyu_id, wechat_id, phone, is_hotel = 1, is_golf = 0, notes } = req.body || {};
-    if (!name || !String(name).trim()) return res.status(400).json({ error: '客户姓名不能为空' });
+    const { name, xianyu_id, is_hotel = 1, is_golf = 0, notes } = req.body || {};
+    const customerName = String(name || '').trim();
+    if (!customerName) return res.status(400).json({ error: '客户姓名不能为空' });
+    const fields = {
+      name: customerName,
+      wechat_id: normalizeOptional(req.body?.wechat_id),
+      phone: normalizePhone(req.body?.phone),
+    };
+    await assertUniqueFields(pool, 'customers', CUSTOMER_UNIQUE_FIELDS, fields);
     const [ins] = await pool.query(
       'INSERT INTO customers (name, search_key, xianyu_id, wechat_id, phone, is_hotel, is_golf, notes) VALUES (?,?,?,?,?,?,?,?)',
-      [String(name).trim(), buildSearchKey(String(name).trim()), xianyu_id || null, wechat_id || null, phone || null,
-       Number(is_hotel) === 1 ? 1 : 0, Number(is_golf) === 1 ? 1 : 0, notes || null]
+      [customerName, buildSearchKey(customerName), normalizeOptional(xianyu_id), fields.wechat_id, fields.phone,
+       Number(is_hotel) === 1 ? 1 : 0, Number(is_golf) === 1 ? 1 : 0, normalizeOptional(notes)]
     );
     res.json({ id: ins.insertId });
   } catch (e) { next(e); }
@@ -139,14 +153,22 @@ router.post('/', async (req, res, next) => {
 
 router.put('/:id', async (req, res, next) => {
   try {
-    const { name, xianyu_id, wechat_id, phone, is_hotel = 1, is_golf = 0, notes } = req.body || {};
-    if (!name || !String(name).trim()) return res.status(400).json({ error: '客户姓名不能为空' });
-    const [r] = await pool.query(
+    const { name, xianyu_id, is_hotel = 1, is_golf = 0, notes } = req.body || {};
+    const customerName = String(name || '').trim();
+    if (!customerName) return res.status(400).json({ error: '客户姓名不能为空' });
+    const [[existing]] = await pool.query('SELECT id FROM customers WHERE id = ?', [req.params.id]);
+    if (!existing) return res.status(404).json({ error: '客户不存在' });
+    const fields = {
+      name: customerName,
+      wechat_id: normalizeOptional(req.body?.wechat_id),
+      phone: normalizePhone(req.body?.phone),
+    };
+    await assertUniqueFields(pool, 'customers', CUSTOMER_UNIQUE_FIELDS, fields, req.params.id);
+    await pool.query(
       'UPDATE customers SET name=?, search_key=?, xianyu_id=?, wechat_id=?, phone=?, is_hotel=?, is_golf=?, notes=? WHERE id=?',
-      [String(name).trim(), buildSearchKey(String(name).trim()), xianyu_id || null, wechat_id || null, phone || null,
-       Number(is_hotel) === 1 ? 1 : 0, Number(is_golf) === 1 ? 1 : 0, notes || null, req.params.id]
+      [customerName, buildSearchKey(customerName), normalizeOptional(xianyu_id), fields.wechat_id, fields.phone,
+       Number(is_hotel) === 1 ? 1 : 0, Number(is_golf) === 1 ? 1 : 0, normalizeOptional(notes), req.params.id]
     );
-    if (r.affectedRows === 0) return res.status(404).json({ error: '客户不存在' });
     res.json({ ok: true });
   } catch (e) { next(e); }
 });

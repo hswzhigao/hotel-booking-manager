@@ -1,6 +1,7 @@
 const router = require('express').Router();
 const pool = require('../db');
 const auth = require('../middleware/auth');
+const { normalizeOptional, normalizePhone, assertUniqueFields } = require('../utils/uniqueFields');
 
 const { pinyin } = require('pinyin-pro');
 function buildSearchKey(name) {
@@ -52,9 +53,9 @@ function holderFields(body) {
   }
   return {
     name: String(b.name || '').trim(),
-    xianyu_id: b.xianyu_id || null,
-    wechat_id: b.wechat_id || null,
-    phone: b.phone || null,
+    xianyu_id: normalizeOptional(b.xianyu_id),
+    wechat_id: normalizeOptional(b.wechat_id),
+    phone: normalizePhone(b.phone),
     benefit_types: b.benefit_types || null,
     card_type: b.card_type || null,
     source_channel: ['xianyu','wechat','other'].includes(b.source_channel) ? b.source_channel : 'other',
@@ -66,9 +67,15 @@ function holderFields(body) {
     hotel_benefit_count: count(b.hotel_benefit_count, '酒店权益次数'),
     hotel_refresh_month: month(b.hotel_refresh_month),
     availability: AVAILABILITIES.includes(b.availability) ? b.availability : 'any',
-    notes: b.notes || null,
+    notes: normalizeOptional(b.notes),
   };
 }
+
+const HOLDER_UNIQUE_FIELDS = [
+  { key: 'name', column: 'name', label: '预订人姓名' },
+  { key: 'wechat_id', column: 'wechat_id', label: '预订人微信号' },
+  { key: 'phone', column: 'phone', label: '预订人手机号' },
+];
 
 // 高尔夫明细数组校验：[{benefit_type_id, count_left, refresh_month, notes}]
 async function normalizeGolfBenefits(arr) {
@@ -220,11 +227,26 @@ router.get('/export', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+// 预订人详情（订单编辑时补充完整的权益明细）
+router.get('/:id', async (req, res, next) => {
+  try {
+    const [rows] = await pool.query(
+      `SELECT h.*, ${GOLF_BENEFITS_SQL},
+        (SELECT COUNT(*) FROM bookings b WHERE b.benefit_holder_id = h.id) booking_count,
+        (SELECT COUNT(*) FROM golf_orders g WHERE g.benefit_holder_id = h.id) golf_order_count
+       FROM benefit_holders h WHERE h.id = ?`, [req.params.id]
+    );
+    if (!rows.length) return res.status(404).json({ error: '预订人不存在' });
+    res.json(rows[0]);
+  } catch (e) { next(e); }
+});
+
 router.post('/', async (req, res, next) => {
   const conn = await pool.getConnection();
   try {
     const f = holderFields(req.body);
     if (!f.name) return res.status(400).json({ error: '预订人姓名不能为空' });
+    await assertUniqueFields(conn, 'benefit_holders', HOLDER_UNIQUE_FIELDS, f, req.params?.id);
     const golfRows = await normalizeGolfBenefits(req.body && req.body.golf_benefits);
     await conn.beginTransaction();
     const [ins] = await conn.query(
@@ -246,13 +268,15 @@ router.put('/:id', async (req, res, next) => {
   try {
     const f = holderFields(req.body);
     if (!f.name) return res.status(400).json({ error: '预订人姓名不能为空' });
+    const [[existing]] = await conn.query('SELECT id FROM benefit_holders WHERE id = ?', [req.params.id]);
+    if (!existing) return res.status(404).json({ error: '预订人不存在' });
+    await assertUniqueFields(conn, 'benefit_holders', HOLDER_UNIQUE_FIELDS, f, req.params.id);
     const golfRows = await normalizeGolfBenefits(req.body && req.body.golf_benefits);
     await conn.beginTransaction();
-    const [r] = await conn.query(
+    await conn.query(
       `UPDATE benefit_holders SET name=?, search_key=?, xianyu_id=?, wechat_id=?, phone=?, benefit_types=?, card_type=?, source_channel=?, provides_hotel=?, provides_golf=?, willing_present=?, willing_assist=?, active=?, hotel_benefit_count=?, hotel_refresh_month=?, availability=?, notes=? WHERE id=?`,
       [f.name, buildSearchKey(f.name), f.xianyu_id, f.wechat_id, f.phone, f.benefit_types, f.card_type, f.source_channel, f.provides_hotel, f.provides_golf, f.willing_present, f.willing_assist, f.active, f.hotel_benefit_count, f.hotel_refresh_month, f.availability, f.notes, req.params.id]
     );
-    if (r.affectedRows === 0) { await conn.rollback(); return res.status(404).json({ error: '预订人不存在' }); }
     await replaceGolfBenefits(conn, Number(req.params.id), golfRows);
     await conn.commit();
     res.json({ ok: true });

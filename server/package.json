@@ -16,7 +16,8 @@
     "migrate-v8": "node scripts/migrate-v8.js",
     "migrate-v9": "node scripts/migrate-v9.js",
     "migrate-v10": "node scripts/migrate-v10.js",
-    "migrate-v11": "node scripts/migrate-v11.js"
+    "migrate-v11": "node scripts/migrate-v11.js",
+    "migrate-v12": "node scripts/migrate-v12.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

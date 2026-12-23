@@ -41,6 +41,18 @@ app.use((req, res) => res.status(404).json({ error: '接口不存在' }));
 
 // 统一错误处理
 app.use((err, req, res, next) => {
+  if (err && err.code === 'ER_DUP_ENTRY') {
+    const key = String(err.message || '').match(/for key '([^']+)'/)?.[1] || '';
+    const labels = {
+      uk_customers_name: '客户姓名',
+      uk_customers_wechat_id: '客户微信号',
+      uk_customers_phone: '客户手机号',
+      uk_holders_name: '预订人姓名',
+      uk_holders_wechat_id: '预订人微信号',
+      uk_holders_phone: '预订人手机号',
+    };
+    return res.status(409).json({ error: `${labels[key] || '该字段'}已存在，请勿重复添加` });
+  }
   const status = err.status || 500;
   if (status >= 500) console.error(err);
   res.status(status).json({ error: err.message || '服务器错误' });

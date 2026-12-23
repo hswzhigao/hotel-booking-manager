@@ -30,7 +30,7 @@ flowchart TB
 
 - **前端**：Vue 3 SPA（Element Plus + echarts），nginx 静态托管于 `/hotel/` 子路径，`/api` 反向代理到后端
 - **后端**：Express REST API（JWT 认证），systemd 托管（`hotel-api`），与前端同机部署
-- **数据库**：MySQL 8，schema 全量建表 + `migrate-v2~v11` 幂等迁移链管理演进
+- **数据库**：MySQL 8，schema 全量建表 + `migrate-v2~v12` 幂等迁移链管理演进
 - **运维**：腾讯云轻量服务器；域名 + HTTPS（certbot 自动续期）；数据库每周定时备份
 
 ## 业务流程
@@ -82,7 +82,7 @@ flowchart TD
 
 ### 客户与预订人
 - 拼音搜索（全拼/首字母）、表头排序（时间/金额）、一键导出 CSV
-- 预订人权益余额、更新月到期高亮
+- 预订人权益余额、更新月到期高亮；客户/预订人姓名、微信号、手机号分别校验唯一
 
 ### 记账与统计
 - 记账本（收入/支出）、仪表盘（总账/分账/渠道收益/收益趋势图，利润营收红色显示）
@@ -102,7 +102,7 @@ flowchart TD
 ## 目录结构
 
 ```
-server/   后端 API（schema.sql 建表 + init-db + migrate-v2~v11 幂等迁移链）
+server/   后端 API（schema.sql 建表 + init-db + migrate-v2~v12 幂等迁移链）
 web/      前端 SPA（views: Dashboard/Bookings/Golf/Customers/Hotels/Holders/Ledger/Fields/Settings）
 deploy/   nginx 配置、systemd unit、一键部署 deploy.sh
 docs/     设计文档（V1→V13 设计/任务/验收全留痕）
