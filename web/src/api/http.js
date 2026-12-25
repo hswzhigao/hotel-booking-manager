@@ -51,6 +51,8 @@ http.interceptors.response.use(
       if (current.name !== 'login') {
         ElMessage.error('登录已失效，请重新登录')
         router.push({ name: 'login', query: { redirect: current.fullPath } })
+      } else {
+        ElMessage.error(message)
       }
     } else {
       ElMessage.error(message)

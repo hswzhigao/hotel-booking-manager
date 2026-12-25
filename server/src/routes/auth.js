@@ -5,14 +5,22 @@ const pool = require('../db');
 const { jwtSecret } = require('../config');
 const auth = require('../middleware/auth');
 
+// 账号不存在时也执行一次等时比较，避免通过响应耗时探测账号是否存在
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync('__dummy_password_for_timing__', 10);
+
 router.post('/login', async (req, res, next) => {
   try {
     const { username, password } = req.body || {};
     if (!username || !password) return res.status(400).json({ error: '用户名和密码不能为空' });
-    const [rows] = await pool.query('SELECT * FROM users WHERE username = ?', [username]);
+    const loginName = String(username).trim();
+    const [rows] = await pool.query('SELECT * FROM users WHERE username = ?', [loginName]);
     const user = rows[0];
-    if (!user || !bcrypt.compareSync(String(password), user.password_hash)) {
-      return res.status(401).json({ error: '用户名或密码错误' });
+    if (!user) {
+      bcrypt.compareSync(String(password), DUMMY_PASSWORD_HASH);
+      return res.status(401).json({ error: '账号不存在', code: 'USER_NOT_FOUND' });
+    }
+    if (!bcrypt.compareSync(String(password), user.password_hash)) {
+      return res.status(401).json({ error: '密码错误', code: 'WRONG_PASSWORD' });
     }
     const token = jwt.sign({ id: user.id, username: user.username }, jwtSecret, { expiresIn: '7d' });
     res.json({ token, username: user.username });

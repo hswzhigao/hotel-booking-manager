@@ -122,7 +122,7 @@ seed：`users` 插入 `admin` / bcrypt('admin123')，首次登录后建议在设
 响应错误统一 `{ "error": "中文可读信息" }`；状态码：401 未登录/Token 失效、400 参数/业务校验失败、404 不存在、409 删除保护、500 服务器错误。列表接口统一 `{ total, items }`，参数 `page`(默认1) `page_size`(默认20)。
 
 ### 认证 auth
-- `POST /api/auth/login` `{username,password}` → `{token, username}`；错误凭据 → 401 "用户名或密码错误"
+- `POST /api/auth/login` `{username,password}` → `{token, username}`；401 区分 "账号不存在"（`USER_NOT_FOUND`）与 "密码错误"（`WRONG_PASSWORD`）
 - `GET /api/auth/me` → `{username}`
 - `POST /api/auth/change-password` `{old_password,new_password}` → `{ok:true}`
 
